@@ -1,23 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { reviewsForCourse, summarizeReviews } from "../lib/reviewSummaries";
-import { courses, homeReviews as reviews } from "../data/mockData";
+import { apiFetch } from "../lib/api";
 import AddCourseForm from "../components/comparecomponents/AddCourseForm";
 import CompareCard from "../components/comparecomponents/CompareCard";
 import EmptySlot from "../components/comparecomponents/EmptySlot";
 import { CompareLoading, CompareEmpty, CompareError } from "../components/comparecomponents/CompareStates";
 
 const MAX = 3;
-const SIMULATE_ERROR = false; // set to true to see the error state
 
-// Pretends to be a server so loading and error are real states now.
-// In Phase 2, replace the body with the API call.
 function loadData() {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      if (SIMULATE_ERROR) reject(new Error("The server did not answer"));
-      else resolve({ courses, reviews });
-    }, 400);
-  });
+  return Promise.all([apiFetch("/api/courses"), apiFetch("/api/reviews")]).then(
+    ([courses, reviews]) => ({ courses, reviews })
+  );
 }
 
 export default function ComparePage() {
