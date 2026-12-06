@@ -1,7 +1,40 @@
-const express = require('express');
+const express = require("express");
 
 const router = express.Router();
 
-// TODO (Cloey): course routes
+// Cloey will implement GET /api/courses here.
+
+// GET /api/courses/:code — Nelly's endpoint
+router.get("/:code", async (req, res) => {
+  const Course = require("../models/Course");
+  const Review = require("../models/Review");
+
+  const course = await Course.findById(req.params.code);
+
+  if (!course) {
+    return res.status(404).json({
+      message: "Course not found",
+    });
+  }
+
+  const reviews = await Review.find({
+    courseCode: course._id,
+  }).populate("authorId", "fullName");
+
+  const safeReviews = reviews.map((review) => {
+    const result = review.toObject();
+
+    if (result.anonymous) {
+      result.authorId = null;
+    }
+
+    return result;
+  });
+
+  res.json({
+    course,
+    reviews: safeReviews,
+  });
+});
 
 module.exports = router;
