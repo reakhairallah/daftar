@@ -1,5 +1,7 @@
-import { use, useState } from "react";
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useAppData } from "../../state/AppContext";
+import { apiFetch, saveToken } from "../../lib/api";
 
 export default function RegisterForm() {
     const [fullname,setName]=useState('');
@@ -11,14 +13,21 @@ export default function RegisterForm() {
     const [emailError, setErrorEmail]=useState('');
     const [passwordError,setErrorPassword]=useState('');
     const[majorError,setErrorMajor]=useState('');
+    const [formError,setFormError]=useState('');
+    const [submitting,setSubmitting]=useState(false);
+
+    const { setCurrentUser } = useAppData();
+    const navigate = useNavigate();
 
 
-    function handleSubmit(e) {
+    async function handleSubmit(e) {
         e.preventDefault();
 
         setErrorEmail('');
         setErrorPassword('');
-        
+        setErrorMajor('');
+        setFormError('');
+
         if(!email.endsWith('@lau.edu')){
             setErrorEmail('Use your LAU email , ending with @lau.edu');
             return;
@@ -33,8 +42,22 @@ export default function RegisterForm() {
         }
         if(!major){
             setErrorMajor('Major can not be empty');
+            return;
         }
-        console.log(email, password.length);
+
+        setSubmitting(true);
+        try {
+            const { token, user } = await apiFetch('/api/auth/register', {
+                method: 'POST',
+                body: { fullName: fullname, email, major, password },
+            });
+            saveToken(token);
+            setCurrentUser(user);
+            navigate('/');
+        } catch (err) {
+            setFormError(err.message);
+            setSubmitting(false);
+        }
     };
 
 
@@ -108,8 +131,9 @@ export default function RegisterForm() {
                    
                 </div>
 
+                {formError && <div className="mx-auto max-w-md rounded border-l-4 border-red-600 bg-red-50 px-5 py-4"><p className="text-sm font-semibold text-red-900" role="alert">{formError}</p></div>}
 
-                <button type="submit" className="inline-flex items-center justify-center gap-2 rounded px-4 py-2.5 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 bg-brand-700 text-paper hover:bg-brand-800 focus-visible:outline-brand-700 w-full">Create account</button>
+                <button type="submit" disabled={submitting} className="inline-flex items-center justify-center gap-2 rounded px-4 py-2.5 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 bg-brand-700 text-paper hover:bg-brand-800 focus-visible:outline-brand-700 w-full disabled:opacity-60">Create account</button>
 
                 <p className="text-center text-xs text-muted">Already have one? <Link to="/signin" className="font-semibold text-brand-700 underline decoration-accent-400 decoration-2 underline-offset-4">Sign in</Link></p>
 
