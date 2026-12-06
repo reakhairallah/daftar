@@ -61,4 +61,36 @@ router.post('/reviews', requireAuth, async (req, res) => {
   res.status(201).json(review);
 });
 
+router.put('/reviews/:id', requireAuth, async (req, res) => {
+  const review = await Review.findById(req.params.id);
+
+  if (!review) {
+    return res.status(404).json({ message: 'Review not found' });
+  }
+
+  if (!review.authorId.equals(req.user.id)) {
+    return res.status(403).json({ message: 'You can only edit your own reviews' });
+  }
+
+  Object.assign(review, pickEditableFields(req.body || {}));
+
+  const alreadyReviewed = await Review.exists({
+    _id: { $ne: review._id },
+    authorId: review.authorId,
+    courseCode: review.courseCode,
+    instructorId: review.instructorId,
+    termId: review.termId,
+  });
+
+  if (alreadyReviewed) {
+    return res.status(409).json({
+      message: 'You already reviewed this course with this instructor in this term. Edit that review instead.',
+    });
+  }
+
+  review.updatedAt = new Date();
+  await review.save();
+  res.json(review);
+});
+
 module.exports = router;
