@@ -69,4 +69,9 @@ const reviewSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+reviewSchema.index(
+  { authorId: 1, courseCode: 1, instructorId: 1, termId: 1 },
+  { unique: true }
+);
+
 module.exports = mongoose.model('Review', reviewSchema);
