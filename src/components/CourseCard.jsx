@@ -3,8 +3,8 @@ import { reviewsForCourse, summarizeReviews } from "../lib/reviewSummaries";
 
 const meterColors = ["bg-brand-300", "bg-brand-400", "bg-brand-500", "bg-brand-600", "bg-brand-700"];
 
-export default function CourseCard({ course, reviews = [] }) {
-  const { count, rating, difficulty, hours, again } = summarizeReviews(
+export default function CourseCard({ course, reviews = [], summary }) {
+  const { count, rating, difficulty, hours, again } = summary ?? summarizeReviews(
     reviewsForCourse(reviews, course.code)
   );
 

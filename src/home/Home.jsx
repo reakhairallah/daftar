@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import CourseCard from "../components/CourseCard";
 import DataState from "../components/DataState";
 import RatingSummary from "../components/RatingSummary";
@@ -14,12 +14,8 @@ const TERM_ID = "fall-2026";
 const FEATURED_CODE = "CSC443";
 
 export default function Home() {
-  const { courses, reviews, terms } = useAppData();
-  const [params, setParams] = useSearchParams();
-  const requestedState = params.get("state");
-  const viewState = ["loading", "empty", "error"].includes(requestedState)
-    ? requestedState
-    : "populated";
+  const { courses, reviews, terms, status, error, reload } = useAppData();
+  const viewState = status === "ready" ? "populated" : status;
 
   const term = terms.find((item) => item.id === TERM_ID);
   const termLabel = term ? `${term.season} ${term.year}` : "Fall 2026";
@@ -33,12 +29,6 @@ export default function Home() {
     document.title = "Daftar — what the course is actually like";
     return () => { document.title = previousTitle; };
   }, []);
-
-  function retry() {
-    const next = new URLSearchParams(params);
-    next.delete("state");
-    setParams(next, { replace: true });
-  }
 
   return (
     <>
@@ -74,7 +64,8 @@ export default function Home() {
         <DataState
           state={viewState}
           isEmpty={!featuredCourse || featuredReviews.length === 0}
-          onRetry={retry}
+          onRetry={reload}
+          errorMessage={error}
           emptyTitle={featuredCourse ? "Nobody has reviewed CSC443 yet" : "No course ratings available"}
         >
           <RatingSummary
@@ -101,7 +92,8 @@ export default function Home() {
           <DataState
             state={viewState}
             isEmpty={highestRated.length === 0}
-            onRetry={retry}
+            onRetry={reload}
+          errorMessage={error}
             emptyTitle="No reviewed courses this term"
           >
             <ul className="space-y-3">

@@ -7,81 +7,77 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { createServer } from "vite";
 import react from "@vitejs/plugin-react";
-import { homeReviews, seedUsers } from "../src/data/mockData.js";
+import { courses, homeReviews, seedUsers, seedInstructors, seedTerms } from "../src/data/mockData.js";
 
 let server;
 let Home;
 let Layout;
 let AppProvider;
-
+let AppContext;
 before(async () => {
   server = await createServer({
     root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
-    configFile: false,
-    plugins: [react()],
-    logLevel: "error",
+    configFile: false, plugins: [react()], logLevel: "error",
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   Home = (await server.ssrLoadModule("/src/home/Home.jsx")).default;
   Layout = (await server.ssrLoadModule("/src/components/Layout.jsx")).default;
   AppProvider = (await server.ssrLoadModule("/src/state/AppProvider.jsx")).default;
+  AppContext = (await server.ssrLoadModule("/src/state/AppContext.js")).AppContext;
 });
-
 after(async () => { await server?.close(); });
 
-function render(Component, url = "/", providerProps = {}) {
-  return renderToStaticMarkup(
-    createElement(MemoryRouter, { initialEntries: [url] },
-      createElement(AppProvider, providerProps, createElement(Component))
-    )
-  );
+function render(Component, overrides = {}, url = "/") {
+  const value = {
+    courses, reviews: homeReviews, users: seedUsers, instructors: seedInstructors,
+    terms: seedTerms, currentUser: seedUsers[0], status: "ready", error: null,
+    authStatus: "ready", reload() {}, ...overrides,
+  };
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [url] },
+    createElement(AppContext.Provider, { value }, createElement(Component))));
 }
 
-test("Home renders populated cards in the correct order", () => {
+test("Home renders supplied API data and ranks the current term by actual means", () => {
   const html = render(Home);
   assert.match(html, /38 reviews/);
-  assert.match(html, /4\.2/);
   const positions = ["CSC443", "CSC375", "CSC310"].map((code) => html.indexOf(`href="/courses/${code}"`));
   assert.ok(positions[0] >= 0 && positions[0] < positions[1] && positions[1] < positions[2]);
 });
 
-test("the shared provider's review array determines Home's numbers", () => {
+test("shared review changes recalculate the displayed numbers", () => {
   const edited = homeReviews.map((review, index) => index === 0 ? { ...review, rating: 1 } : review);
-  const deleted = homeReviews.filter((review) => review.id !== homeReviews[0].id);
-  assert.match(render(Home, "/", { initialReviews: edited }), /4\.1/);
-  assert.match(render(Home, "/", { initialReviews: deleted }), /37 reviews/);
+  assert.match(render(Home, { reviews: edited }), /4\.1/);
+  assert.match(render(Home, { reviews: homeReviews.slice(1) }), /37 reviews/);
 });
 
-test("all simulated data states render and preserve the static introduction", () => {
-  const loading = render(Home, "/?state=loading");
-  const empty = render(Home, "/?state=empty");
-  const error = render(Home, "/?state=error&keep=example");
+test("real provider status controls loading and error rather than state URLs", () => {
+  const loading = render(Home, { status: "loading" });
+  const error = render(Home, { status: "error", error: "The API is unavailable" });
   assert.equal((loading.match(/role="status"/g) ?? []).length, 2);
-  assert.match(empty, /Nobody has reviewed CSC443 yet/);
-  assert.match(empty, /No reviewed courses this term/);
   assert.equal((error.match(/role="alert"/g) ?? []).length, 2);
+  assert.match(error, /The API is unavailable/);
   assert.match(error, /Try again/);
-  for (const html of [loading, empty, error]) {
-    assert.match(html, /Nobody should/);
-    assert.match(html, /One review each/);
-    assert.doesNotMatch(html, /38 reviews/);
-  }
+  assert.doesNotMatch(loading, /38 reviews/);
+  assert.match(render(Home, {}, "/?state=empty"), /38 reviews/);
 });
 
-test("genuinely empty shared reviews also render an empty state", () => {
-  const html = render(Home, "/", { initialReviews: [] });
+test("a real empty review response renders empty cards without invalid numbers", () => {
+  const html = render(Home, { reviews: [] });
   assert.match(html, /No reviewed courses this term/);
   assert.doesNotMatch(html, /NaN|Infinity|href="\/courses\/CSC443"/);
 });
 
-test("the header uses shared identity and supports signed-out visitors", () => {
-  const owner = render(Layout);
-  const other = render(Layout, "/", { initialUser: seedUsers[1] });
-  const guest = render(Layout, "/", { initialUser: null });
-  assert.match(owner, /signed in as Rea Khairallah/);
-  assert.match(owner, />RK<\/a>/);
-  assert.match(other, new RegExp(`signed in as ${seedUsers[1].fullName}`));
+test("the header displays the current API user or signed-out navigation", () => {
+  assert.match(render(Layout), /signed in as Rea Khairallah/);
+  const guest = render(Layout, { currentUser: null });
   assert.match(guest, /href="\/signin"/);
   assert.doesNotMatch(guest, /signed in as|href="\/me\/reviews"/);
+});
+
+test("the production provider starts loading with no sample reviews or seeded user", () => {
+  const html = renderToStaticMarkup(createElement(MemoryRouter, null,
+    createElement(AppProvider, null, createElement(Home))));
+  assert.match(html, /Loading reviews/);
+  assert.doesNotMatch(html, /38 reviews|4\.2/);
 });

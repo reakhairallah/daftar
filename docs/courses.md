@@ -1,43 +1,41 @@
-# Courses surface
+# Courses API and shared provider
 
-Reference: `02-courses.html` and the shared component guidance in the Daftar design pack.
+## Assigned files
 
-## Files
+- `server/models/Course.js`: course schema with string course-code ids and an optional Course reference for the co-requisite.
+- `server/routes/courses.js`: public list/search/sort endpoint. Nelly can add the detail `GET /:code` handler to the same router.
+- `server/lib/courseList.js`: validated query parameters and the MongoDB aggregation pipeline.
+- `server/tests/`: Course model and list-route checks.
+- `src/state/AppProvider.jsx`, `src/state/AppContext.js`, and `src/state/apiData.js`: shared data, normalized API ids, session restoration, and reload.
+- `src/home/Home.jsx`: Home on the provider's real status and review data.
+- `src/courses/`: URL search parameters, cancellable API requests, real states, and course-result rendering.
+- Shared component adjustments: `CourseCard.jsx` accepts a server summary; `DataState.jsx` displays the server error message; `SignInRedirect.jsx` waits while a stored session is restored.
+- `tests/api-data.test.mjs`, `tests/api-client.test.mjs`, and updated Home/Courses render tests.
 
-- `src/courses/Courses.jsx`: heading, controlled search/filter/sort fields, count, state URL, and retry.
-- `src/courses/courseResults.js`: case-insensitive search, combined department filtering, and sorting by calculated summaries.
-- `src/courses/CourseResults.jsx`: populated rows, loading skeletons, error/retry, an unreviewed course, and no search matches.
-- `src/components/CourseCard.jsx`: shared course metrics and outgoing links.
-- `src/data/mockData.js`: four provisional courses and the shared review fixtures; CSC498 has no reviews.
-- `tests/courses.test.mjs` and `tests/courses-render.test.mjs`: calculation and rendered-state checks.
+## Course-list contract
 
-## Behaviour
+`GET /api/courses?q=web&department=Computer%20Science%20%26%20Mathematics&sort=rating`
 
-Courses reads `useAppData()` from the existing provider. Filtering and sorting derive a new result list without changing the catalogue or reviews. Every metric includes all posted reviews for the course, across terms. Reviewed courses sort before unreviewed courses; tied values sort by course code. Clear restores all departments, an empty search, and Highest rated.
+All filters are optional. Search is case-insensitive and treats punctuation literally. Sort values are rating (descending), difficulty (ascending), hours (ascending), and count (descending). Unreviewed courses come last; course code resolves ties. Invalid query values return 400 with a message. No matches return 200 with an empty array.
 
-## Demonstration URLs
+The response is an array. Each course includes `_id`, `id`, `code`, title, department, credits, coRequisite, and `summary` containing count, rating, difficulty, hours, and again (percentage). MongoDB joins the reviews collection and computes these values on each request. It does not write summaries back to courses. Home still calculates its term-specific ranking from reviews.
 
-| Path | Display |
-| --- | --- |
-| `/courses` | Shared catalogue with calculated metrics |
-| `/courses?state=loading` | Two skeleton course rows |
-| `/courses?state=empty` | Existing CSC498 without reviews and its first-review link |
-| `/courses?state=error` | Plain-language failure and retry |
-| `/courses?state=error&keep=example` | Retry preserves `keep=example` and current filter selections |
+## Provider contract for the team
 
-These URLs simulate Phase 1 states; no backend requests are made. On the normal route, search CSC498 for a natural empty-review example. A search with no matching courses offers Clear filters rather than asking for a review.
+The provider initially fetches `/api/courses`, `/api/instructors`, `/api/terms`, and `/api/reviews`. These endpoints must return arrays. MongoDB `_id` values become frontend `id` values; courses also retain `code`. Populated review references become their ids, and anonymous author names are excluded from the user-name lookup.
 
-## Checks and integration
+The existing context fields remain available: courses, instructors, terms, reviews, users, currentUser, setCurrentUser, setReviews, and setUsers. Added fields are status (loading/error/ready), error, reload(), fetchCourses(filters, options), revision, authStatus, authError, and signOut().
 
-Run `npm run test:courses`, `npm run test:home`, and `npm run build`. Browser checks include search, all four sorts, Clear, retry, keyboard focus, and a 390px viewport without horizontal overflow.
+Authentication uses the existing `daftarToken` storage key and `daftar:signed-out` event from Shahd's API helper. Sign-in/register should save the token and call setCurrentUser with the returned user. The provider restores that user on reload. Auth forms remain Shahd's integration work.
 
-Course links use `/courses/:courseId` with the course code. First-review links use `/reviews/new?course=CSC498` (or the relevant code); the owning form must read that parameter. Course detail and review screens still require team integration. Home is inherited from cloey/home, so the Courses branch includes those Home commits; merge ordering should account for that dependency.
+After a successful review create/update/delete request, the owning page should update shared reviews or call reload(). setReviews is an in-memory state update, not an API write; Rea's forms still need their POST/PUT/DELETE calls. Compare's remaining mock-data import belongs to Shahd's Phase 2 work. Course-detail/instructor endpoint wiring and seed data belong to Nelly.
 
-## Browser verification
+## Setup and verification
 
-- Layouts at 390px, 768px, and 1280px stayed within the available width. Loading, empty, and error layouts also fit at 390px.
-- Search, all sort choices, department filtering, Clear, no matches, and the unreviewed CSC498 panel worked in the browser.
-- Retry retained the algorithms search and kept the unrelated keep=example URL parameter while removing state.
-- The skip link focused main-content; Tab reached the department control with visible focus. No browser errors or warnings were recorded.
-- Automated checks: 12 Courses checks, 10 Home checks, and the production build passed.
-- Captured views: [390px phone](screenshots/courses-mobile.jpg) and [desktop](screenshots/courses-desktop.jpg).
+The root .env.local needs VITE_API_URL set to the backend origin, without a trailing /api. Restart Vite after changing it. The backend needs the team's Atlas configuration in server/.env. Without the backend or required resource routes, the UI intentionally shows a real error and retry, rather than using fixtures.
+
+Run npm test --prefix server, npm run test:provider, npm run test:home, npm run test:courses, and npm run build.
+
+Local verification passed 8 backend checks, 8 API/provider checks, 11 Home checks, 12 Courses checks, and the production build. Targeted lint passed for the changed frontend files. Browser checks against a temporary HTTP fixture API covered URL search and sort, real request loading/errors, no matches, the unreviewed course, retry, stored-user restoration, a 401 signing the user out, and provider reload after a failed resource request. Layouts fit at 390px, 768px, and 1280px; the skip link focused main content.
+
+These checks do not verify Atlas query execution, JWT verification against the real backend, or the deployed site. Those remain final integration checks once the database, review/instructor/term endpoints, and deployment are ready. No mock API server is part of the production application.

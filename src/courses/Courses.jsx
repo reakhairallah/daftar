@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAppData } from "../state/AppContext";
-import { getCourseResults } from "./courseResults.js";
+import { useCourseSearch } from "./useCourseSearch.js";
 import CourseResults from "./CourseResults.jsx";
 
 const fieldClass =
@@ -10,25 +10,19 @@ const labelClass =
   "text-[11px] font-semibold uppercase tracking-[0.13em] text-muted";
 
 export default function Courses() {
-  const { courses, reviews } = useAppData();
+  const app = useAppData();
   const [params, setParams] = useSearchParams();
-  const requestedState = params.get("state");
-  const viewState = ["loading", "empty", "error"].includes(requestedState)
-    ? requestedState
-    : "populated";
-  const [query, setQuery] = useState("");
-  const [department, setDepartment] = useState("");
-  const [sortBy, setSortBy] = useState("rating");
-  // The empty demonstration uses the reference's existing, unreviewed course.
-  const displayedCourses = viewState === "empty"
-    ? courses.filter((course) => course.code === "CSC498")
-    : courses;
-  const displayedReviews = viewState === "empty" ? [] : reviews;
-  const visibleCourses = getCourseResults(displayedCourses, displayedReviews, {
-    query,
-    department,
-    sortBy,
-  });
+  const query = params.get("q") ?? "";
+  const department = params.get("department") ?? "";
+  const requestedSort = params.get("sort") ?? "rating";
+  const sortBy = ["rating", "difficulty", "hours", "count"].includes(requestedSort) ? requestedSort : "rating";
+  const result = useCourseSearch({ query, department, sortBy }, app);
+  const viewState = result.status;
+  const visibleCourses = result.courses;
+  const departments = [...new Set([
+    ...app.courses.map((course) => course.department).filter(Boolean),
+    ...(department ? [department] : []),
+  ])].sort();
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -36,16 +30,23 @@ export default function Courses() {
     return () => { document.title = previousTitle; };
   }, []);
 
-  function retry() {
+  function updateFilter(name, value) {
     const next = new URLSearchParams(params);
     next.delete("state");
+    if (value) next.set(name, value);
+    else next.delete(name);
     setParams(next, { replace: true });
   }
 
+  function retry() {
+    if (app.status === "error") app.reload();
+    else result.retrySearch();
+  }
+
   function clearFilters() {
-    setQuery("");
-    setDepartment("");
-    setSortBy("rating");
+    const next = new URLSearchParams(params);
+    for (const name of ["q", "department", "sort", "state"]) next.delete(name);
+    setParams(next, { replace: true });
   }
 
   return (
@@ -73,7 +74,7 @@ export default function Courses() {
             className={fieldClass}
             placeholder="CSC443, algorithms"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => updateFilter("q", event.target.value)}
           />
         </div>
 
@@ -84,11 +85,10 @@ export default function Courses() {
             name="department"
             className={fieldClass}
             value={department}
-            onChange={(event) => setDepartment(event.target.value)}
+            onChange={(event) => updateFilter("department", event.target.value)}
           >
             <option value="">All departments</option>
-            <option value="Computer Science & Mathematics">Computer Science &amp; Mathematics</option>
-            <option value="Psychology">Psychology</option>
+            {departments.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
 
@@ -99,7 +99,7 @@ export default function Courses() {
             name="sort"
             className={fieldClass}
             value={sortBy}
-            onChange={(event) => setSortBy(event.target.value)}
+            onChange={(event) => updateFilter("sort", event.target.value)}
           >
             <option value="rating">Highest rated</option>
             <option value="difficulty">Easiest</option>
@@ -127,7 +127,9 @@ export default function Courses() {
         <CourseResults
           state={viewState}
           courses={visibleCourses}
-          reviews={displayedReviews}
+          reviews={app.reviews}
+          errorMessage={result.error}
+          hasFilters={Boolean(query.trim() || department)}
           onRetry={retry}
           onClear={clearFilters}
         />
