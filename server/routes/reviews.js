@@ -93,4 +93,19 @@ router.put('/reviews/:id', requireAuth, async (req, res) => {
   res.json(review);
 });
 
+router.delete('/reviews/:id', requireAuth, async (req, res) => {
+  const review = await Review.findById(req.params.id);
+
+  if (!review) {
+    return res.status(404).json({ message: 'Review not found' });
+  }
+
+  if (!review.authorId.equals(req.user.id)) {
+    return res.status(403).json({ message: 'You can only delete your own reviews' });
+  }
+
+  await review.deleteOne();
+  res.json({ message: 'Review deleted' });
+});
+
 module.exports = router;
