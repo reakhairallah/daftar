@@ -1,53 +1,102 @@
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { apiFetch } from "../lib/api";
+import { useAppData } from "../state/AppContext";
 import { calculateRatingSummary } from "../utils/ratingUtils";
 import ReviewList from "../components/ReviewList";
-import { useAppData } from "../state/AppContext";
 
 export default function CourseDetail() {
   const { courseId } = useParams();
-  const [searchParams] = useSearchParams();
-  const pageState = searchParams.get("state");
+  const { currentUser, instructors = [], terms = [] } = useAppData();
 
-  const {
-    courses,
-    reviews: allReviews,
-    instructors: allInstructors,
-    users,
-    terms,
-    currentUser,
-  } = useAppData();
+  const [course, setCourse] = useState(null);
+  const [courseReviews, setCourseReviews] = useState([]);
+  const [status, setStatus] = useState("loading");
+  const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
-  const course = courses.find((item) => item.code === courseId);
+  useEffect(() => {
+    let active = true;
 
-  const courseReviews = allReviews
-    .filter((review) => review.courseCode === courseId)
-    .map((review) => {
-      const author = users.find((user) => user.id === review.authorId);
+    async function loadCourse() {
+      setStatus("loading");
+      setError("");
 
-      const instructor = allInstructors.find(
-        (item) => item.id === review.instructorId,
-      );
+      try {
+        const data = await apiFetch(
+          `/api/courses/${encodeURIComponent(courseId)}`,
+        );
 
-      const term = terms.find((item) => item.id === review.termId);
+        if (!active) return;
 
-      return {
-        ...review,
-        authorName: author?.fullName || "Student",
-        instructorName: instructor?.name || "Unknown",
-        termName: term ? `${term.season} ${term.year}` : review.termId,
-      };
-    });
+        setCourse(data.course);
+        setCourseReviews(data.reviews || []);
+        setStatus("ready");
+      } catch (err) {
+        if (!active) return;
 
-  const reviews = pageState === "empty" ? [] : courseReviews;
+        setError(err.message);
+        setStatus("error");
+      }
+    }
+
+    loadCourse();
+
+    return () => {
+      active = false;
+    };
+  }, [courseId, retryCount]);
+
+  // Convert MongoDB records into the format expected by ReviewList.
+  const reviews = courseReviews.map((review) => {
+    const author =
+      review.authorId && typeof review.authorId === "object"
+        ? review.authorId
+        : null;
+
+    const instructor = instructors.find(
+      (item) =>
+        String(item._id ?? item.id) ===
+        String(review.instructorId?._id ?? review.instructorId),
+    );
+
+    const term = terms.find(
+      (item) =>
+        String(item._id ?? item.id) ===
+        String(review.termId?._id ?? review.termId),
+    );
+
+    return {
+      ...review,
+      id: String(review._id ?? review.id),
+      authorId: review.anonymous
+        ? null
+        : String(author?._id ?? author?.id ?? review.authorId ?? ""),
+      authorName: review.anonymous
+        ? "Anonymous"
+        : author?.fullName || "Student",
+      instructorId: String(review.instructorId?._id ?? review.instructorId),
+      instructorName:
+        instructor?.name ||
+        review.instructorId?.name ||
+        String(review.instructorId),
+      termId: String(review.termId?._id ?? review.termId),
+      termName: term
+        ? `${term.season} ${term.year}`
+        : review.termId?.season
+          ? `${review.termId.season} ${review.termId.year}`
+          : String(review.termId),
+    };
+  });
 
   const summary = calculateRatingSummary(reviews);
 
   const instructorIds = [
-    ...new Set(courseReviews.map((review) => review.instructorId)),
+    ...new Set(reviews.map((review) => review.instructorId)),
   ];
 
-  const instructors = allInstructors.filter((item) =>
-    instructorIds.includes(item.id),
+  const courseInstructors = instructors.filter((item) =>
+    instructorIds.includes(String(item._id ?? item.id)),
   );
 
   const distribution = [5, 4, 3, 2, 1].map((stars) => ({
@@ -58,9 +107,12 @@ export default function CourseDetail() {
   const maxCount = Math.max(1, ...distribution.map((item) => item.count));
 
   const reviewedTerms = terms
-    .filter((term) => reviews.some((review) => review.termId === term.id))
+    .filter((term) =>
+      reviews.some((review) => review.termId === String(term._id ?? term.id)),
+    )
     .sort((a, b) => {
       const seasons = { Spring: 1, Summer: 2, Fall: 3 };
+
       return a.year - b.year || seasons[a.season] - seasons[b.season];
     });
 
@@ -68,13 +120,13 @@ export default function CourseDetail() {
   const lastTerm = reviewedTerms[reviewedTerms.length - 1];
 
   const termRange = firstTerm
-    ? firstTerm.id === lastTerm.id
+    ? firstTerm === lastTerm
       ? `${firstTerm.season} ${firstTerm.year}`
       : `${firstTerm.season} ${firstTerm.year} to ${lastTerm.season} ${lastTerm.year}`
     : "";
 
-  // Loading state
-  if (pageState === "loading") {
+  // Real loading state
+  if (status === "loading") {
     return (
       <div role="status" className="py-16 text-center">
         <h1 className="font-display text-2xl font-semibold">
@@ -88,32 +140,34 @@ export default function CourseDetail() {
     );
   }
 
-  // Error state
-  if (pageState === "error") {
+  // Real API error state
+  if (status === "error") {
     return (
       <section
         role="alert"
         className="rounded-card border border-line bg-surface p-6"
       >
         <h1 className="font-display text-2xl font-semibold">
-          Something went wrong
+          {error === "Course not found"
+            ? "Course not found"
+            : "Something went wrong"}
         </h1>
 
         <p className="mt-2 text-sm text-muted">
-          We couldn't load the course information. Please try again.
+          {error || "We couldn't load the course information."}
         </p>
 
-        <Link
-          to={`/courses/${courseId}`}
-          className="mt-4 inline-block rounded bg-brand-700 px-4 py-2 text-sm font-semibold text-white"
+        <button
+          type="button"
+          onClick={() => setRetryCount((count) => count + 1)}
+          className="mt-4 rounded bg-brand-700 px-4 py-2 text-sm font-semibold text-white"
         >
           Try again
-        </Link>
+        </button>
       </section>
     );
   }
 
-  // Course not found
   if (!course) {
     return (
       <section className="py-10">
@@ -121,19 +175,17 @@ export default function CourseDetail() {
           Course not found
         </h1>
 
-        <p className="mt-2 text-sm text-muted">
-          We couldn't find the course you're looking for.
-        </p>
-
         <Link
           to="/courses"
-          className="mt-4 inline-block text-sm font-semibold text-brand-700 hover:underline"
+          className="mt-4 inline-block text-sm font-semibold text-brand-700"
         >
           Back to courses
         </Link>
       </section>
     );
   }
+
+  const courseCode = course.code ?? course._id;
 
   return (
     <>
@@ -147,15 +199,14 @@ export default function CourseDetail() {
         </Link>
 
         <span className="mx-2 text-brand-500">/</span>
-
-        {course.code}
+        {courseCode}
       </nav>
 
       {/* Course header */}
       <section className="mt-4 flex flex-wrap items-start justify-between gap-5">
         <div>
           <p className="font-display text-sm font-semibold text-brand-700">
-            {course.code}
+            {courseCode}
           </p>
 
           <h1 className="mt-1 font-display text-4xl font-semibold tracking-tight text-ink">
@@ -170,7 +221,9 @@ export default function CourseDetail() {
 
         {/* Instructor cards */}
         <div className="flex flex-wrap gap-3">
-          {instructors.map((instructor) => {
+          {courseInstructors.map((instructor) => {
+            const id = instructor._id ?? instructor.id;
+
             const initials = instructor.name
               .split(" ")
               .map((name) => name[0])
@@ -180,8 +233,8 @@ export default function CourseDetail() {
 
             return (
               <Link
-                key={instructor.id}
-                to={`/instructors/${instructor.id}`}
+                key={id}
+                to={`/instructors/${id}`}
                 className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 hover:border-brand-300"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-50 font-display text-sm font-semibold text-brand-700">
@@ -203,7 +256,6 @@ export default function CourseDetail() {
 
       {/* Rating summary */}
       <section className="mt-6 grid gap-6 rounded-card border border-line bg-surface p-6 lg:grid-cols-[auto_1fr_auto]">
-        {/* Overall rating */}
         <div className="lg:pr-8">
           <p className="text-[11px] font-semibold uppercase tracking-[0.13em] text-muted">
             Overall
@@ -291,7 +343,7 @@ export default function CourseDetail() {
         </div>
       </section>
 
-      {/* Write a review action */}
+      {/* Write review action */}
       <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-card border border-line bg-surface p-4">
         <div>
           <p className="font-display font-semibold text-ink">
@@ -306,14 +358,14 @@ export default function CourseDetail() {
         </div>
 
         <Link
-          to={currentUser ? `/reviews/new?courseId=${course.code}` : "/signin"}
+          to={currentUser ? `/reviews/new?courseId=${courseCode}` : "/signin"}
           className="rounded bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
         >
           {currentUser ? "Write a review" : "Sign in"}
         </Link>
       </section>
 
-      {/* Reviews and empty state */}
+      {/* Reviews */}
       {reviews.length === 0 ? (
         <section className="mt-10 rounded-card border border-line bg-surface p-8 text-center">
           <h2 className="font-display text-2xl font-semibold text-ink">
@@ -326,7 +378,7 @@ export default function CourseDetail() {
         </section>
       ) : (
         <ReviewList
-          key={course.code}
+          key={courseCode}
           reviews={reviews}
           currentUser={currentUser}
         />
