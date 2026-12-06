@@ -41,6 +41,11 @@ router.get('/reviews/:id', async (req, res) => {
   res.json(review);
 });
 
+router.get('/me/reviews', requireAuth, async (req, res) => {
+  const reviews = await Review.find({ authorId: req.user.id }).sort({ createdAt: -1 });
+  res.json(reviews);
+});
+
 router.post('/reviews', requireAuth, async (req, res) => {
   const fields = pickEditableFields(req.body || {});
 
