@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:home": "node --test tests/home.test.mjs tests/home-render.test.mjs",
-    "test:courses": "node --test tests/courses.test.mjs tests/courses-render.test.mjs"
+    "test:courses": "node --test tests/courses.test.mjs tests/courses-render.test.mjs",
+    "test:provider": "node --test tests/api-data.test.mjs tests/api-client.test.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
