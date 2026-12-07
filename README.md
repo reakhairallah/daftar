@@ -32,6 +32,17 @@ Files are listed by the member who committed them. A folder means every file ins
 
 **Shared:** `src/App.jsx` (everyone added their own routes), `src/components/Layout.jsx` and `src/index.css` (Cloey and Rea).
 
+### Phase 2 (back end and API integration)
+
+Each member built the API routes that feed their own pages, then connected those pages to them.
+
+| Member | Back end (`server/`) | Front end |
+|---|---|---|
+| Cloey | `models/Course.js`, `routes/courses.js` (`GET /api/courses`), `lib/courseList.js`, `tests/` | `src/state/AppProvider.jsx`, `src/state/apiData.js`, `src/courses/useCourseSearch.js`, Home and Courses on the API, `tests/api-client.test.mjs`, `tests/api-data.test.mjs`, `.env.example` |
+| Nelly | `models/Instructor.js`, `models/Term.js`, `routes/instructors.js`, `routes/terms.js`, `routes/courses.js` (`GET /api/courses/:code`), `seed.js`; Atlas database and Render deployment | `src/pages/CourseDetail.jsx`, `src/pages/Instructor.jsx`, `src/components/ReviewList.jsx` on the API |
+| Rea | `models/Review.js`, `routes/reviews.js` (all `/api/reviews` and `/api/me/reviews` routes: house rule, 403 ownership checks) | `src/pages/WriteReview.jsx`, `src/pages/MyReviews.jsx`, `src/components/my-reviews/ReviewCard.jsx` on the API; Vercel configuration; `README.md` |
+| Shahd | `index.js`, `db.js`, `middleware/` (`logger.js`, `errorHandler.js`, `requireAuth.js`), `models/User.js`, `routes/auth.js`, `package.json`, `.env.example`, root `.gitignore` | `src/lib/api.js` (`apiFetch`, token storage, sign-out on 401), sign-in and register forms (`src/components/authcomponents/`, `src/pages/auth/AuthPage.jsx`), `src/pages/ComparePage.jsx` on the API |
+
 ---
 
 ## Tech stack
@@ -40,8 +51,9 @@ Files are listed by the member who committed them. A folder means every file ins
 - **Tailwind CSS v3.4**
 - **React Router v7**
 - **ESLint**
+- **Back end:** Node.js, **Express 5**, **MongoDB Atlas** with **Mongoose**, **bcrypt** (password hashing), **jsonwebtoken** (JWT sign-in)
 
-Phase 1 has no backend. All data lives in React state and resets when the page reloads.
+In Phase 1 all data lived in React state. In Phase 2 every page reads from and writes to the API, so data survives a reload.
 
 ---
 
@@ -72,6 +84,8 @@ npm run test:courses   # Courses tests
 ## Deployment
 
 The site is deployed on Vercel from the `main` branch; every merge into `main` redeploys it. `vercel.json` rewrites every path to `index.html`, so routes like `/me/reviews` also work when opened directly or refreshed.
+
+The API is deployed on Render (free web service, root directory `server`, start command `npm start`) at https://daftar-api-cmlz.onrender.com. The database is a MongoDB Atlas free cluster. Vercel's `VITE_API_URL` points at the Render URL, and Render's `CLIENT_ORIGIN` allows the Vercel site through CORS. Render's free plan sleeps after 15 minutes idle, so the first request can take about a minute.
 
 ---
 
@@ -150,13 +164,20 @@ src/
   courses/        Courses surface, result states, search and sorting
   pages/          Course detail, Instructor, Write a review, My reviews, Compare, Auth, NotFound
   components/     shared components (Layout, DataState, RatingSummary, StarRating…) plus one folder per surface
-  data/           Phase 1 mock data
-  state/          shared in-memory data provider
+  data/           Phase 1 data, now only used by server/seed.js
+  state/          shared data provider, loads everything from the API
   lib/            plain JS helpers: review calculations, validation, the one-review rule
   utils/          rating calculations used by the Instructor page
   assets/         supplied fonts
   App.jsx         routes
   main.jsx        entry point and router setup
+server/
+  index.js        Express app: JSON parsing, CORS, logging, routers, 404, error handler
+  db.js           MongoDB connection
+  middleware/     logger, requireAuth (JWT), central error handler
+  models/         User, Course, Instructor, Term, Review
+  routes/         auth, courses, instructors, terms, reviews
+  seed.js         loads the Phase 1 data into Atlas
 ```
 
 ---
@@ -173,30 +194,9 @@ We store four entities, plus the terms a review can belong to. Every average, co
 | Term | `id`, `season`, `year` |
 | Review | `id`, `authorId`, `courseCode`, `instructorId`, `termId`, `rating` (1–5), `difficulty` (1–5), `hoursPerWeek`, `wouldTakeAgain`, `body`, `anonymous`, `createdAt`, `updatedAt` |
 
-A review links to its author, course, instructor and term by id. The house rule is one review per `authorId` + `courseCode` + `instructorId` + `termId`.
-
-### Mock data
-
-- **Where:** `src/data/mockData.js`, loaded once by `src/state/AppProvider.jsx`.
-- **What:** 4 courses (CSC498 has no reviews yet, on purpose), 1 instructor, 3 terms, 52 users and 134 reviews written as real comments.
-- **How pages use it:** every surface calls `useAppData()` from `src/state/AppContext.js`, which returns the data plus `setReviews` and `setCurrentUser`. Because the provider wraps all routes, a review posted or edited on one page shows up everywhere. Nothing is saved to `localStorage`: reloading restores the original data.
-- The signed-in user is `u1` (Rea Khairallah), who owns three of the reviews.
+A review links to its author, course, instructor and term by id. The house rule is one review per `authorId` + `courseCode` + `instructorId` + `termId`. See [Database schema](#database-schema) for how this is stored in MongoDB.
 
 ---
-
-## Trying the data states
-
-Add `?state=loading`, `?state=empty` or `?state=error` to these pages to see each state:
-
-| Page | Example |
-|---|---|
-| Home | `/?state=loading` |
-| Courses | `/courses?state=empty` |
-| Course detail | `/courses/CSC443?state=error` |
-| Instructor | `/instructors/abdelnour?state=loading` |
-| My reviews | `/me/reviews?state=empty` |
-
-**Try again** removes the state parameter.
 
 ## Phase 2: courses and shared data
 
@@ -361,3 +361,14 @@ courses      1 ──── * courses   (coRequisite)
 - `GET /api/courses/:code` and `GET /api/instructors/:id` use `.populate('authorId', 'fullName')` to show who wrote each review (hidden when anonymous).
 - `GET /api/courses` joins reviews with a `$lookup` to compute each course's averages. Averages and counts are never stored, so they can't go stale.
 - **House rule:** a unique compound index on `{ authorId, courseCode, instructorId, termId }` in `reviews`: one review per user, course, instructor and term.
+
+---
+
+## Problems we hit
+
+- **Port 5000 on macOS.** `npm start` failed, and requests to `localhost:5000` came back as an empty 403. The answer came from `AirTunes`: macOS AirPlay Receiver listens on port 5000. We run the API locally on `PORT=5001` and point `VITE_API_URL` at it. Render picks its own port, so production is unaffected.
+- **Sign-in worked locally but answered 500 on Render.** Register even created the user before failing. The token step crashed: `jsonwebtoken` throws when `expiresIn` is undefined, and `JWT_EXPIRES_IN` had been left out of Render's environment variables. Adding it fixed every protected route at once. Lesson: every variable in `server/.env.example` has to exist on Render too.
+- **Every review looked "Edited".** With Mongoose's `timestamps: true`, `updatedAt` is filled in when a review is created, and the "Edited" badge shows whenever `updatedAt` has a value. The Review schema now lets Mongoose set only `createdAt`; `updatedAt` starts as `null` and the edit route sets it.
+- **Sharing validation rules between the form and the API.** The plan was to reuse `src/lib/validateReview.js` on the server, but the server uses CommonJS (`require`) and the React code uses ES modules (`import`). The same limits are written as Mongoose validators in `server/models/Review.js`; the form keeps its copy for instant feedback, and the server is the authority.
+- **Clear duplicate-review errors.** The central error handler turns MongoDB's duplicate-key error into 409, but its message names a database field ("That authorId is already in use"). The review routes check for an existing review first and answer 409 with a sentence the form can show. The unique index still catches two identical requests arriving at the same moment.
+
