@@ -1,11 +1,8 @@
-import { useState } from "react";
 import SignInForm from "../../components/authcomponents/SignInForm";
 import RegisterForm from "../../components/authcomponents/RegisterForm";
 
 
 export default function AuthPage({mode}) {
-    const [showSignin,setShowSignIn]=useState(false);
-
     return (
         <div className="grid items-start gap-10 lg:grid-cols-[1fr_auto]">
             <div className="max-w-md lg:pt-4">
