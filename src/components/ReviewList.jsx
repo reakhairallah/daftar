@@ -118,7 +118,20 @@ export default function ReviewList({
       ) : (
         <ul className="mt-5 space-y-3">
           {filteredReviews.map((review) => {
-            const isOwner = currentUser?.id === review.authorId;
+            const currentUserId = String(
+              currentUser?._id ?? currentUser?.id ?? "",
+            );
+            const reviewAuthorId = String(
+              review.authorId?._id ??
+                review.authorId?.id ??
+                review.authorId ??
+                "",
+            );
+
+            const isOwner =
+              Boolean(currentUserId) &&
+              Boolean(reviewAuthorId) &&
+              currentUserId === reviewAuthorId;
 
             const displayName = review.anonymous
               ? "Anonymous"

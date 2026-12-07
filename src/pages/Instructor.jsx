@@ -1,46 +1,94 @@
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { apiFetch } from "../lib/api";
 import { calculateRatingSummary } from "../utils/ratingUtils";
 import { useAppData } from "../state/AppContext";
 
 export default function Instructor() {
   const { instructorId } = useParams();
-  const [searchParams] = useSearchParams();
-  const pageState = searchParams.get("state");
+  const { courses = [], terms = [] } = useAppData();
 
-  const { courses, instructors, reviews, terms } = useAppData();
+  const [instructor, setInstructor] = useState(null);
+  const [instructorReviews, setInstructorReviews] = useState([]);
+  const [status, setStatus] = useState("loading");
+  const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
-  const instructor = instructors.find((item) => item.id === instructorId);
+  useEffect(() => {
+    let active = true;
 
-  const instructorReviews = reviews.filter(
-    (review) => review.instructorId === instructorId,
-  );
+    async function loadInstructor() {
+      setStatus("loading");
+      setError("");
 
-  const visibleReviews = pageState === "empty" ? [] : instructorReviews;
+      try {
+        const data = await apiFetch(
+          `/api/instructors/${encodeURIComponent(instructorId)}`,
+        );
 
-  const summary = calculateRatingSummary(visibleReviews);
+        if (!active) return;
 
-  const coursesWithRatings = courses
-    .filter((course) =>
-      instructorReviews.some((review) => review.courseCode === course.code),
-    )
-    .map((course) => {
-      const courseReviews = visibleReviews.filter(
-        (review) => review.courseCode === course.code,
-      );
+        setInstructor(data.instructor);
+        setInstructorReviews(data.reviews || []);
+        setStatus("ready");
+      } catch (err) {
+        if (!active) return;
 
-      const courseTerms = [
-        ...new Set(courseReviews.map((review) => review.termId)),
-      ]
-        .map((id) => terms.find((term) => term.id === id))
-        .filter(Boolean)
-        .map((term) => `${term.season} ${term.year}`);
+        setError(err.message);
+        setStatus("error");
+      }
+    }
 
-      return {
-        ...course,
-        term: courseTerms.join(", "),
-        summary: calculateRatingSummary(courseReviews),
-      };
-    });
+    loadInstructor();
+
+    return () => {
+      active = false;
+    };
+  }, [instructorId, retryCount]);
+
+  // Normalize MongoDB references and Phase 1 IDs.
+  const getId = (value) => String(value?._id ?? value?.id ?? value ?? "");
+
+  const reviews = instructorReviews.map((review) => ({
+    ...review,
+    id: getId(review),
+    courseCode: getId(review.courseCode),
+    instructorId: getId(review.instructorId),
+    termId: getId(review.termId),
+  }));
+
+  const summary = calculateRatingSummary(reviews);
+
+  // Group reviews by course.
+  const courseCodes = [...new Set(reviews.map((review) => review.courseCode))];
+
+  const coursesWithRatings = courseCodes.map((code) => {
+    const course = courses.find(
+      (item) => getId(item) === code || item.code === code,
+    );
+
+    const courseReviews = reviews.filter(
+      (review) => review.courseCode === code,
+    );
+
+    const courseTerms = [
+      ...new Set(courseReviews.map((review) => review.termId)),
+    ]
+      .map((id) => terms.find((term) => getId(term) === id))
+      .filter(Boolean)
+      .map((term) => `${term.season} ${term.year}`);
+
+    return {
+      code,
+      title:
+        course?.title ||
+        instructorReviews.find((review) => getId(review.courseCode) === code)
+          ?.courseCode?.title ||
+        code,
+      term: courseTerms.join(", "),
+      summary: calculateRatingSummary(courseReviews),
+    };
+  });
 
   const ratingDistribution = [5, 4, 3, 2, 1].map((stars) => ({
     stars,
@@ -52,14 +100,13 @@ export default function Instructor() {
     ...ratingDistribution.map((item) => item.count),
   );
 
-  // Loading state
-  if (pageState === "loading") {
+  // Real loading state
+  if (status === "loading") {
     return (
       <div role="status" className="py-16 text-center">
         <h1 className="font-display text-2xl font-semibold text-ink">
           Loading instructor...
         </h1>
-
         <p className="mt-2 text-sm text-muted">
           Getting instructor information and reviews.
         </p>
@@ -67,43 +114,40 @@ export default function Instructor() {
     );
   }
 
-  // Error state
-  if (pageState === "error") {
+  // Real error state with retry
+  if (status === "error") {
     return (
       <section
         role="alert"
         className="rounded-card border border-line bg-surface p-6"
       >
         <h1 className="font-display text-2xl font-semibold text-ink">
-          Something went wrong
+          {error === "Instructor not found"
+            ? "Instructor not found"
+            : "Something went wrong"}
         </h1>
 
         <p className="mt-2 text-sm text-muted">
-          We couldn't load the instructor information. Please try again.
+          {error || "We couldn't load the instructor information."}
         </p>
 
-        <Link
-          to={`/instructors/${instructorId}`}
-          className="mt-4 inline-block rounded bg-brand-700 px-4 py-2 text-sm font-semibold text-white"
+        <button
+          type="button"
+          onClick={() => setRetryCount((count) => count + 1)}
+          className="mt-4 rounded bg-brand-700 px-4 py-2 text-sm font-semibold text-white"
         >
           Try again
-        </Link>
+        </button>
       </section>
     );
   }
 
-  // Instructor not found
   if (!instructor) {
     return (
       <section className="py-10">
         <h1 className="font-display text-2xl font-semibold text-ink">
           Instructor not found
         </h1>
-
-        <p className="mt-2 text-sm text-muted">
-          We couldn't find the instructor you're looking for.
-        </p>
-
         <Link
           to="/courses"
           className="mt-4 inline-block text-sm font-semibold text-brand-700 hover:underline"
@@ -131,9 +175,7 @@ export default function Instructor() {
         <Link to="/courses" className="hover:text-ink">
           Courses
         </Link>
-
         <span className="mx-2 text-brand-500">/</span>
-
         {instructor.name}
       </nav>
 
@@ -232,7 +274,6 @@ export default function Instructor() {
                         <p className="text-[11px] uppercase text-muted">
                           Rating
                         </p>
-
                         <p className="font-semibold text-ink">
                           {course.summary.count
                             ? `${course.summary.averageRating.toFixed(1)}/5`
@@ -244,7 +285,6 @@ export default function Instructor() {
                         <p className="text-[11px] uppercase text-muted">
                           Difficulty
                         </p>
-
                         <p className="font-semibold text-ink">
                           {course.summary.count
                             ? `${course.summary.averageDifficulty.toFixed(1)}/5`
@@ -256,7 +296,6 @@ export default function Instructor() {
                         <p className="text-[11px] uppercase text-muted">
                           Hours/wk
                         </p>
-
                         <p className="font-semibold text-ink">
                           {course.summary.count
                             ? course.summary.averageHours.toFixed(1)
@@ -268,7 +307,6 @@ export default function Instructor() {
                         <p className="text-[11px] uppercase text-muted">
                           Again
                         </p>
-
                         <p className="font-semibold text-ink">
                           {course.summary.count
                             ? `${Math.round(course.summary.takeAgainPercent)}%`
