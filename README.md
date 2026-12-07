@@ -207,3 +207,64 @@ The `cloey/phase2-courses` work adds `server/models/Course.js`, the list handler
 Copy the root `.env.example` to local `.env.local` and set `VITE_API_URL` to the API origin without `/api`. The server uses `server/.env.example` as its configuration template; Atlas configuration and the team's other resource endpoints are required for a complete local run. Do not commit local environment files.
 
 Checks: `npm test --prefix server`, `npm run test:provider`, `npm run test:home`, `npm run test:courses`, and `npm run build`. See [Courses API and provider handoff](docs/courses.md) for file ownership and integration details. Local tests and browser checks used controlled test responses; live Atlas execution and deployed-site verification remain pending until the shared database and endpoints are ready.
+
+---
+
+## API
+
+**Base URL:** `https://daftar-api-cmlz.onrender.com` (locally `http://localhost:5000`, set by `PORT`).
+
+**Token:** sign in or register to get a `token`, then send it on protected routes as `Authorization: Bearer <token>`. Tokens expire after `JWT_EXPIRES_IN` (1 day).
+
+**Errors:** every error is JSON with one field, `{ "message": "..." }`, so the front end can show it as it is.
+
+| Code | Meaning in this API |
+|---|---|
+| 200 | Read, update or delete succeeded |
+| 201 | Created (register, new review) |
+| 400 | Input failed validation, or a bad query parameter |
+| 401 | No token, invalid token or expired token ("who are you?") |
+| 403 | Signed in, but the review is not yours ("not yours") |
+| 404 | Record or route does not exist |
+| 409 | Duplicate: email already registered, or a second review for the same course + instructor + term |
+| 500 | Unexpected server error (no stack trace is sent) |
+
+### Auth
+
+| Method | Path | Token | Request body | Response | Codes |
+|---|---|---|---|---|---|
+| POST | `/api/auth/register` | no | `fullName`, `email` (must end with `@lau.edu`), `password` (8+ characters), `major` (optional) | `{ token, user }` | 201, 400, 409 |
+| POST | `/api/auth/login` | no | `email`, `password` | `{ token, user }` | 200, 400, 401 |
+| GET | `/api/auth/me` | yes | — | `{ user }` | 200, 401, 404 |
+
+`user` is `{ id, fullName, email, major }`. The password hash is never sent.
+
+### Courses, instructors, terms
+
+| Method | Path | Token | Request | Response | Codes |
+|---|---|---|---|---|---|
+| GET | `/api/courses` | no | query: `q` (search code or title), `department`, `sort` = `rating` \| `difficulty` \| `hours` \| `count` | array of courses, each with `summary { count, rating, difficulty, hours, again }` computed from reviews | 200, 400 |
+| GET | `/api/courses/:code` | no | — | `{ course, reviews }` | 200, 404 |
+| GET | `/api/instructors` | no | — | array of instructors, by name | 200 |
+| GET | `/api/instructors/:id` | no | — | `{ instructor, reviews }` | 200, 404 |
+| GET | `/api/terms` | no | — | array of terms, newest first | 200 |
+
+In `/api/courses/:code` and `/api/instructors/:id`, each review's `authorId` is populated as `{ id, fullName }`, or `null` when the review is anonymous.
+
+### Reviews
+
+| Method | Path | Token | Request body | Response | Codes |
+|---|---|---|---|---|---|
+| GET | `/api/reviews` | no | — | array of all reviews | 200 |
+| GET | `/api/reviews/:id` | no | — | one review | 200, 404 |
+| GET | `/api/me/reviews` | yes | — | the signed-in user's reviews, newest first | 200, 401 |
+| POST | `/api/reviews` | yes | `courseCode`, `instructorId`, `termId`, `rating` (1–5), `difficulty` (1–5), `hoursPerWeek` (whole number, 0–30), `wouldTakeAgain` (true/false), `body` (40+ characters), `anonymous` (optional, default false) | the new review | 201, 400, 401, 409 |
+| PUT | `/api/reviews/:id` | yes, author only | any of the POST fields | the updated review | 200, 400, 401, 403, 404, 409 |
+| DELETE | `/api/reviews/:id` | yes, author only | — | `{ message: "Review deleted" }` | 200, 401, 403, 404 |
+
+A review is `{ id, authorId, courseCode, instructorId, termId, rating, difficulty, hoursPerWeek, wouldTakeAgain, body, anonymous, createdAt, updatedAt }`. `updatedAt` is `null` until the review is edited.
+
+**Rules the server enforces:**
+- The author is always the user in the token. An `authorId` sent in the body is ignored.
+- `PUT` and `DELETE` load the review first and compare its `authorId` with the token's user: anyone else gets **403**.
+- One review per author + course + instructor + term (the house rule). The route checks first and answers **409**; a unique index in MongoDB backs it up if two identical requests arrive at the same moment.
