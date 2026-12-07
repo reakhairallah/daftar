@@ -1,12 +1,18 @@
 const express = require("express");
+const Course = require("../models/Course");
+const { buildCourseListPipeline } = require("../lib/courseList");
 
 const router = express.Router();
 
-// Cloey will implement GET /api/courses here.
+// GET /api/courses — Cloey's course list and search
+router.get("/", async (req, res) => {
+  const pipeline = buildCourseListPipeline(req.query);
+  const courses = await Course.aggregate(pipeline);
+  res.json(courses);
+});
 
-// GET /api/courses/:code — Nelly's endpoint
+// GET /api/courses/:code — Nelly's course detail
 router.get("/:code", async (req, res) => {
-  const Course = require("../models/Course");
   const Review = require("../models/Review");
 
   const course = await Course.findById(req.params.code);

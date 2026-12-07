@@ -13,90 +13,80 @@ import { getCourseResults } from "../src/courses/courseResults.js";
 let server;
 let Courses;
 let CourseResults;
-let AppProvider;
-
+let AppContext;
 before(async () => {
   server = await createServer({
     root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
-    configFile: false,
-    plugins: [react()],
-    logLevel: "error",
+    configFile: false, plugins: [react()], logLevel: "error",
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   Courses = (await server.ssrLoadModule("/src/courses/Courses.jsx")).default;
   CourseResults = (await server.ssrLoadModule("/src/courses/CourseResults.jsx")).default;
-  AppProvider = (await server.ssrLoadModule("/src/state/AppProvider.jsx")).default;
+  AppContext = (await server.ssrLoadModule("/src/state/AppContext.js")).AppContext;
 });
-
 after(async () => { await server?.close(); });
 
-function render(Component, url = "/courses", providerProps = {}, componentProps = {}) {
-  return renderToStaticMarkup(
-    createElement(MemoryRouter, { initialEntries: [url] },
-      createElement(AppProvider, providerProps, createElement(Component, componentProps))
-    )
-  );
+function render(Component, props = {}, overrides = {}, url = "/courses") {
+  const value = {
+    courses, reviews: homeReviews, status: "ready", error: null, revision: 0,
+    fetchCourses: async () => [], reload() {}, ...overrides,
+  };
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [url] },
+    createElement(AppContext.Provider, { value }, createElement(Component, props))));
 }
+const results = (props = {}) => render(CourseResults, {
+  state: "ready", courses: getCourseResults(courses, homeReviews), reviews: homeReviews, ...props,
+});
 
-test("populated Courses shows the shared catalogue and computed ranking", () => {
-  const html = render(Courses);
-  assert.match(html, /4 courses/);
+test("populated results show the API's row order and summaries", () => {
+  const html = results();
   const positions = ["CSC443", "CSC375", "CSC310", "CSC498"].map((code) => html.indexOf(`href="/courses/${code}"`));
   assert.ok(positions.every((position) => position >= 0));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
   assert.match(html, /No reviews yet/);
+  // No separate review array is needed to display a server-computed summary.
+  assert.match(results({ reviews: [] }), /4\.2/);
 });
 
-test("loading reserves course rows while hiding populated results", () => {
-  const html = render(Courses, "/courses?state=loading");
+test("loading reserves two course rows without showing stale results", () => {
+  const html = results({ state: "loading" });
   assert.match(html, /aria-busy="true"/);
-  assert.match(html, /Loading course results/);
   assert.equal((html.match(/<li /g) ?? []).length, 2);
   assert.doesNotMatch(html, /href="\/courses\/CSC443"/);
 });
 
-test("error gives plain language and a retry button", () => {
-  const html = render(Courses, "/courses?state=error&keep=example");
+test("request errors show the server message and a retry", () => {
+  const html = results({ state: "error", errorMessage: "Course service unavailable" });
   assert.match(html, /role="alert"/);
-  assert.match(html, /The course list would not load/);
+  assert.match(html, /Course service unavailable/);
   assert.match(html, />Try again<\/button>/);
-  assert.doesNotMatch(html, /href="\/courses\/CSC443"/);
 });
 
-test("the empty demonstration names an existing course and offers its first review", () => {
-  assert.ok(courses.some((course) => course.code === "CSC498"));
-  assert.ok(!homeReviews.some((review) => review.courseCode === "CSC498"));
-  const html = render(Courses, "/courses?state=empty");
-  assert.match(html, /1 course/);
+test("an existing unreviewed course offers its first review", () => {
+  const html = results({ courses: getCourseResults(courses, homeReviews, { query: "CSC498" }) });
   assert.match(html, /Nobody has reviewed CSC498 yet/);
   assert.match(html, /href="\/reviews\/new\?course=CSC498"/);
-  assert.doesNotMatch(html, /No courses match|NaN|Infinity/);
 });
 
-test("a real search for an unreviewed course uses the same empty review panel", () => {
-  const results = getCourseResults(courses, homeReviews, { query: "CSC498" });
-  const html = render(CourseResults, "/courses", {}, {
-    state: "populated", courses: results, reviews: homeReviews,
-  });
-  assert.match(html, /Nobody has reviewed CSC498 yet/);
-  assert.match(html, /Write the first review/);
-  assert.doesNotMatch(html, /No courses match/);
+test("no matches and an empty catalogue have distinct messages", () => {
+  assert.match(results({ courses: [] }), /No courses match your filters/);
+  assert.match(results({ courses: [] }), /Clear filters/);
+  const empty = results({ courses: [], hasFilters: false });
+  assert.match(empty, /No courses available yet/);
+  assert.doesNotMatch(empty, /Clear filters|NaN|Infinity/);
 });
 
-test("zero search matches offer clearing filters rather than writing a review", () => {
-  const html = render(CourseResults, "/courses", {}, {
-    state: "populated", courses: [], reviews: homeReviews,
-  });
-  assert.match(html, /No courses match your filters/);
-  assert.match(html, /Clear filters/);
-  assert.doesNotMatch(html, /Write the first review|Nobody has reviewed/);
+test("Courses uses URL search values and waits for a real request", () => {
+  const html = render(Courses, {}, {}, "/courses?q=algorithms&sort=count&state=empty");
+  assert.match(html, /value="algorithms"/);
+  assert.match(html, /value="count" selected/);
+  assert.match(html, /Loading course results/);
+  assert.doesNotMatch(html, /Nobody has reviewed CSC498 yet/);
 });
 
-test("deleted reviews and signed-out viewers use the same shared catalogue", () => {
-  const empty = render(Courses, "/courses", { initialReviews: [], initialUser: null });
-  assert.equal((empty.match(/No reviews yet/g) ?? []).length, 4);
-  assert.doesNotMatch(empty, /NaN|Infinity/);
-  const unknownState = render(Courses, "/courses?state=unknown");
-  assert.match(unknownState, /href="\/courses\/CSC443"/);
+test("a shared API failure is shown before trying filtered requests", () => {
+  const html = render(Courses, {}, { status: "error", error: "Could not reach the server" });
+  assert.match(html, /Could not reach the server/);
+  assert.match(html, /Try again/);
 });

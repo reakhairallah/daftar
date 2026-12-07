@@ -197,3 +197,13 @@ Add `?state=loading`, `?state=empty` or `?state=error` to these pages to see eac
 | My reviews | `/me/reviews?state=empty` |
 
 **Try again** removes the state parameter.
+
+## Phase 2: courses and shared data
+
+The `cloey/phase2-courses` work adds `server/models/Course.js`, the list handler in `server/routes/courses.js`, and `server/lib/courseList.js`. The public `GET /api/courses` endpoint accepts `q`, `department`, and `sort` (`rating`, `difficulty`, `hours`, or `count`). It returns an array of courses with calculated summaries, not stored rating columns.
+
+`src/state/AppProvider.jsx` loads courses, instructors, terms, and reviews through the shared API helper. Home and Courses use actual loading/error/empty responses. Courses search is in the URL and requests filtered results from the backend. The provider restores a stored session through `/api/auth/me` and listens for the helper's signed-out event on a 401 response.
+
+Copy the root `.env.example` to local `.env.local` and set `VITE_API_URL` to the API origin without `/api`. The server uses `server/.env.example` as its configuration template; Atlas configuration and the team's other resource endpoints are required for a complete local run. Do not commit local environment files.
+
+Checks: `npm test --prefix server`, `npm run test:provider`, `npm run test:home`, `npm run test:courses`, and `npm run build`. See [Courses API and provider handoff](docs/courses.md) for file ownership and integration details. Local tests and browser checks used controlled test responses; live Atlas execution and deployed-site verification remain pending until the shared database and endpoints are ready.

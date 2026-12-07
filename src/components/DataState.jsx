@@ -8,6 +8,7 @@ export default function DataState({
   isEmpty,
   onRetry,
   emptyTitle = "No reviews yet",
+  errorMessage,
   children,
 }) {
   if (state === "loading") {
@@ -39,7 +40,7 @@ export default function DataState({
           The reviews could not be loaded
         </h2>
         <p className="mt-3 text-sm text-red-900">
-          Please try again in a moment.
+          {errorMessage || "Please try again in a moment."}
         </p>
         <button
           type="button"

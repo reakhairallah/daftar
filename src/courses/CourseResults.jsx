@@ -1,12 +1,13 @@
 import { Link } from "react-router-dom";
 import CourseCard from "../components/CourseCard";
+import { reviewsForCourse, summarizeReviews } from "../lib/reviewSummaries";
 
 const buttonClass =
   "mt-7 inline-flex items-center justify-center rounded bg-brand-700 px-4 py-2.5 text-sm font-semibold text-paper transition hover:bg-brand-800";
 const panelClass =
   "rounded-card border border-dashed border-line bg-surface px-6 py-14 text-center";
 
-export default function CourseResults({ state, courses, reviews, onRetry, onClear }) {
+export default function CourseResults({ state, courses, reviews, onRetry, onClear, errorMessage, hasFilters = true }) {
   if (state === "loading") {
     return (
       <section role="status" aria-busy="true" aria-label="Loading course results">
@@ -41,7 +42,7 @@ export default function CourseResults({ state, courses, reviews, onRetry, onClea
           The course list would not load
         </h2>
         <p className="mx-auto mt-3 max-w-sm text-sm text-red-900/70">
-          Please try again in a moment.
+          {errorMessage || "Please try again in a moment."}
         </p>
         <button type="button" className={buttonClass} onClick={onRetry}>Try again</button>
       </section>
@@ -52,17 +53,17 @@ export default function CourseResults({ state, courses, reviews, onRetry, onClea
     return (
       <section className={panelClass}>
         <h2 className="font-display text-2xl font-semibold tracking-tight">
-          No courses match your filters
+          {hasFilters ? "No courses match your filters" : "No courses available yet"}
         </h2>
         <p className="mx-auto mt-3 max-w-sm text-sm text-muted">
-          Try another course code or title, or clear the filters to see all courses.
+          {hasFilters ? "Try another course code or title, or clear the filters to see all courses." : "Courses will appear here when they are added."}
         </p>
-        <button type="button" className={buttonClass} onClick={onClear}>Clear filters</button>
+        {hasFilters && <button type="button" className={buttonClass} onClick={onClear}>Clear filters</button>}
       </section>
     );
   }
 
-  if (courses.length === 1 && courses[0].summary.count === 0) {
+  if (courses.length === 1 && (courses[0].summary ?? summarizeReviews(reviewsForCourse(reviews, courses[0].code))).count === 0) {
     const course = courses[0];
     return (
       <section className={panelClass}>
@@ -82,7 +83,7 @@ export default function CourseResults({ state, courses, reviews, onRetry, onClea
   return (
     <ul className="space-y-3" aria-label="Course results">
       {courses.map((course) => (
-        <CourseCard key={course.code} course={course} reviews={reviews} />
+        <CourseCard key={course.code} course={course} reviews={reviews} summary={course.summary} />
       ))}
     </ul>
   );
