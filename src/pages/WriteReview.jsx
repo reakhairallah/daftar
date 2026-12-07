@@ -13,6 +13,7 @@ import { validateReview, MIN_BODY } from "../lib/validateReview";
 import { findExistingReview } from "../lib/findExistingReview";
 import { useUnsavedChangesWarning } from "../lib/useUnsavedChangesWarning";
 import { useAppData } from "../state/AppContext";
+import { apiFetch } from "../lib/api";
 
 const emptyForm = {
   courseCode: "",
@@ -59,6 +60,8 @@ function ReviewForm({ reviewId }) {
   const [touched, setTouched] = useState({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const navigate = useNavigate();
 
   const existingReview = findExistingReview(reviews, form, currentUser.id, editingReview?.id);
@@ -96,7 +99,7 @@ function ReviewForm({ reviewId }) {
     setTouched({ ...touched, [name]: true });
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     setSubmitAttempted(true);
 
@@ -104,16 +107,26 @@ function ReviewForm({ reviewId }) {
     if (hasErrors || existingReview) return;
 
     const fields = { ...form, hoursPerWeek: Number(form.hoursPerWeek), body: form.body.trim() };
-    const today = new Date().toISOString().slice(0, 10);
 
     if (isEditing) {
+      const today = new Date().toISOString().slice(0, 10);
       const updatedReview = { ...editingReview, ...fields, updatedAt: today };
       setReviews(reviews.map((review) => (review.id === editingReview.id ? updatedReview : review)));
-    } else {
-      const newReview = { ...fields, id: crypto.randomUUID(), authorId: currentUser.id, createdAt: today, updatedAt: null };
-      setReviews([...reviews, newReview]);
+      setSaved(true);
+      return;
     }
-    setSaved(true);
+
+    setSaving(true);
+    setSaveError("");
+    try {
+      const newReview = await apiFetch("/api/reviews", { method: "POST", body: fields });
+      setReviews((current) => [...current, newReview]);
+      setSaved(true);
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -246,9 +259,15 @@ function ReviewForm({ reviewId }) {
           </span>
         </label>
 
+        {saveError && (
+          <p role="alert" className="rounded-card border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+            Your review was not saved. {saveError}
+          </p>
+        )}
+
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
-          <button type="submit" className="rounded bg-brand-700 px-4 py-2.5 text-sm font-semibold text-paper hover:bg-brand-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">
-            {isEditing ? "Save changes" : "Post review"}
+          <button type="submit" disabled={saving} className="rounded bg-brand-700 px-4 py-2.5 text-sm font-semibold text-paper hover:bg-brand-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:cursor-wait disabled:opacity-60">
+            {saving ? "Posting…" : isEditing ? "Save changes" : "Post review"}
           </button>
           <Link to="/me/reviews" className="rounded px-4 py-2.5 text-sm font-semibold text-muted hover:bg-brand-50 hover:text-ink">
             Cancel
