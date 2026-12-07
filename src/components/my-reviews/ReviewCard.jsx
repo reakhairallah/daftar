@@ -5,7 +5,7 @@ import { initials } from "../../lib/reviewLabels";
 
 const actionClass = "rounded px-3 py-1.5 text-xs font-semibold text-muted hover:bg-brand-50 hover:text-ink";
 
-export default function ReviewCard({ review, authorName, instructorName, termLabel, onDelete }) {
+export default function ReviewCard({ review, authorName, instructorName, termLabel, onDelete, deleting }) {
   const shownName = review.anonymous ? "Anonymous" : authorName;
   const avatar = review.anonymous ? "••" : initials(authorName);
 
@@ -54,8 +54,14 @@ export default function ReviewCard({ review, authorName, instructorName, termLab
           <Link to={`/reviews/${review.id}/edit`} className={actionClass} aria-label={`Edit your ${review.courseCode} review`}>
             Edit
           </Link>
-          <button type="button" onClick={onDelete} className={actionClass} aria-label={`Delete your ${review.courseCode} review`}>
-            Delete
+          <button
+            type="button"
+            onClick={onDelete}
+            disabled={deleting}
+            className={`${actionClass} disabled:cursor-wait disabled:opacity-60`}
+            aria-label={`Delete your ${review.courseCode} review`}
+          >
+            {deleting ? "Deleting…" : "Delete"}
           </button>
         </div>
       </div>
