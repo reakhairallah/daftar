@@ -1,37 +1,64 @@
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
 import ReviewCard from "../components/my-reviews/ReviewCard";
 import EmptyReviews from "../components/my-reviews/EmptyReviews";
 import DataState from "../components/DataState";
 import SignInRedirect from "../components/SignInRedirect";
 import { useAppData } from "../state/AppContext";
+import { apiFetch } from "../lib/api";
 import { termLabel, instructorLastName } from "../lib/reviewLabels";
 
 export default function MyReviews() {
-  const { reviews, setReviews, instructors, terms, currentUser } = useAppData();
-  const [params, setParams] = useSearchParams();
+  const { currentUser } = useAppData();
 
   if (!currentUser) return <SignInRedirect />;
 
-  const myReviews = reviews.filter((review) => review.authorId === currentUser.id);
+  return <MyReviewList currentUser={currentUser} />;
+}
 
-  const requestedState = params.get("state");
-  const viewState = ["loading", "empty", "error"].includes(requestedState) ? requestedState : "populated";
+function MyReviewList({ currentUser }) {
+  const { setReviews, instructors, terms } = useAppData();
+  const [myReviews, setMyReviews] = useState([]);
+  const [status, setStatus] = useState("loading");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let ignore = false;
+
+    apiFetch("/api/me/reviews")
+      .then((data) => {
+        if (ignore) return;
+        setMyReviews(data);
+        setStatus("ready");
+      })
+      .catch((error) => {
+        if (ignore) return;
+        setErrorMessage(error.message);
+        setStatus("error");
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [attempt]);
 
   function retry() {
-    const next = new URLSearchParams(params);
-    next.delete("state");
-    setParams(next, { replace: true });
+    setStatus("loading");
+    setAttempt(attempt + 1);
   }
 
   function deleteReview(review) {
     if (!window.confirm(`Delete your ${review.courseCode} review? This cannot be undone.`)) return;
-    setReviews(reviews.filter((r) => r.id !== review.id));
+    setMyReviews(myReviews.filter((r) => r.id !== review.id));
+    setReviews((reviews) => reviews.filter((r) => r.id !== review.id));
   }
 
   let content;
-  if (viewState === "loading" || viewState === "error") {
-    content = <DataState state={viewState} onRetry={retry} />;
-  } else if (viewState === "empty" || myReviews.length === 0) {
+  if (status === "loading") {
+    content = <DataState state="loading" />;
+  } else if (status === "error") {
+    content = <DataState state="error" errorMessage={errorMessage} onRetry={retry} />;
+  } else if (myReviews.length === 0) {
     content = <EmptyReviews />;
   } else {
     content = (
