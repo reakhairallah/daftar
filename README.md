@@ -268,3 +268,96 @@ A review is `{ id, authorId, courseCode, instructorId, termId, rating, difficult
 - The author is always the user in the token. An `authorId` sent in the body is ignored.
 - `PUT` and `DELETE` load the review first and compare its `authorId` with the token's user: anyone else gets **403**.
 - One review per author + course + instructor + term (the house rule). The route checks first and answers **409**; a unique index in MongoDB backs it up if two identical requests arrive at the same moment.
+
+---
+
+## Running Phase 2 locally
+
+You need Node.js 20.19+ or 22.12+, and access to a MongoDB Atlas database.
+
+```bash
+git clone https://github.com/reakhairallah/daftar.git
+cd daftar
+npm install
+npm install --prefix server
+```
+
+### Environment variables
+
+Copy `server/.env.example` to `server/.env`, and `.env.example` to `.env.local`, then fill in the values. Both files are git-ignored; never commit them.
+
+| Variable | File | What it is for |
+|---|---|---|
+| `MONGODB_URI` | `server/.env` | Atlas connection string the API connects to |
+| `JWT_SECRET` | `server/.env` | Key that signs and verifies tokens; a token signed with another key gets 401 |
+| `JWT_EXPIRES_IN` | `server/.env` | How long a token lasts, e.g. `1d`. Required: without it sign-in fails |
+| `CLIENT_ORIGIN` | `server/.env` | The front-end origin CORS allows, e.g. `http://localhost:5173` |
+| `PORT` | `server/.env` | Local API port. On macOS, port 5000 is taken by AirPlay Receiver, so use `5001` |
+| `SEED_TEST_PASSWORD` | `server/.env` | Seeding only: the password given to every seeded user |
+| `CONFIRM_SEED_RESET` | command line | Seeding only: must be `YES`, because seeding wipes the collections |
+| `VITE_API_URL` | `.env.local` (Vercel: project settings) | API origin without `/api`, e.g. `http://localhost:5001` |
+
+### Run both halves
+
+```bash
+cd server
+npm start            # API: "Connected to MongoDB", then "Server running on port …"
+```
+
+In a second terminal, from the project folder:
+
+```bash
+npm run dev          # front end on http://localhost:5173
+```
+
+### Seed the database
+
+This deletes every user, course, instructor, term and review, then loads the Phase 1 data from `src/data/mockData.js`: 4 courses, 1 instructor, 3 terms, 52 users and 134 reviews.
+
+```bash
+cd server
+CONFIRM_SEED_RESET=YES node seed.js
+```
+
+**Test logins:** every seeded user's email is `firstname.lastname@lau.edu`, for example `rea.khairallah@lau.edu`, who owns 3 reviews. The password for all of them is `pass333daftar333`.
+
+### Checks
+
+```bash
+npm run build
+npm run test:home && npm run test:courses && npm run test:provider
+npm test --prefix server
+```
+
+---
+
+## Database schema
+
+MongoDB Atlas, through Mongoose. Five collections. Courses, instructors and terms keep readable ids (`CSC443`, `abdelnour`, `fall-2026`) as their `_id`, so links in the front end did not change from Phase 1. Users get normal ObjectIds.
+
+| Collection | Fields | Notes |
+|---|---|---|
+| `users` | `_id` (ObjectId), `fullName`, `email`, `major`, `passwordHash` | `email` is unique. The password is hashed with bcrypt and never sent back |
+| `courses` | `_id` (String, the course code), `title`, `department`, `credits`, `coRequisite` | `coRequisite` refers to another course |
+| `instructors` | `_id` (String), `name`, `department` | |
+| `terms` | `_id` (String), `season` (`Spring`, `Summer`, `Fall`), `year` | |
+| `reviews` | `_id`, `authorId`, `courseCode`, `instructorId`, `termId`, `rating` (1–5), `difficulty` (1–5), `hoursPerWeek` (0–30), `wouldTakeAgain`, `body` (40+ characters), `anonymous`, `createdAt`, `updatedAt` | `updatedAt` is `null` until edited |
+
+### Relationships
+
+```
+users        1 ──── * reviews
+courses      1 ──── * reviews
+instructors  1 ──── * reviews
+terms        1 ──── * reviews
+courses      1 ──── * courses   (coRequisite)
+```
+
+- `reviews.authorId` → `users._id` (ObjectId ref). Every review belongs to one user; this is what the 403 ownership check compares.
+- `reviews.courseCode` → `courses._id`, `reviews.instructorId` → `instructors._id`, `reviews.termId` → `terms._id` (String refs).
+- `courses.coRequisite` → `courses._id`.
+
+**How the relationships are used:**
+- `GET /api/courses/:code` and `GET /api/instructors/:id` use `.populate('authorId', 'fullName')` to show who wrote each review (hidden when anonymous).
+- `GET /api/courses` joins reviews with a `$lookup` to compute each course's averages. Averages and counts are never stored, so they can't go stale.
+- **House rule:** a unique compound index on `{ authorId, courseCode, instructorId, termId }` in `reviews`: one review per user, course, instructor and term.
