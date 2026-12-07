@@ -69,9 +69,7 @@ async function seedDatabase() {
         body: review.body,
         anonymous: review.anonymous,
         createdAt: new Date(review.createdAt),
-        updatedAt: review.updatedAt
-          ? new Date(review.updatedAt)
-          : new Date(review.createdAt),
+        updatedAt: review.updatedAt ? new Date(review.updatedAt) : null,
       };
     });
 
