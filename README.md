@@ -83,7 +83,7 @@ npm run test:courses   # Courses tests
 
 ## Deployment
 
-The site is deployed on Vercel from the `main` branch; every merge into `main` redeploys it. `vercel.json` rewrites every path to `index.html`, so routes like `/me/reviews` also work when opened directly or refreshed.
+The site is deployed on Vercel at https://daftar-reviews.vercel.app from the `main` branch; every merge into `main` redeploys it. `vercel.json` rewrites every path to `index.html`, so routes like `/me/reviews` also work when opened directly or refreshed.
 
 The API is deployed on Render (free web service, root directory `server`, start command `npm start`) at https://daftar-api-cmlz.onrender.com. The database is a MongoDB Atlas free cluster. Vercel's `VITE_API_URL` points at the Render URL, and Render's `CLIENT_ORIGIN` allows the Vercel site through CORS. Render's free plan sleeps after 15 minutes idle, so the first request can take about a minute.
 
@@ -237,7 +237,7 @@ Checks: `npm test --prefix server`, `npm run test:provider`, `npm run test:home`
 | POST | `/api/auth/login` | no | `email`, `password` | `{ token, user }` | 200, 400, 401 |
 | GET | `/api/auth/me` | yes | — | `{ user }` | 200, 401, 404 |
 
-`user` is `{ id, fullName, email, major }`. The password hash is never sent.
+`user` is `{ id, fullName, email, major }`, plus MongoDB's `_id`, which has the same value as `id`. The password hash is never sent.
 
 ### Courses, instructors, terms
 
