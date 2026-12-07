@@ -8,6 +8,7 @@ import FieldMessage from "../components/write-review/FieldMessage";
 import AlreadyReviewedNotice from "../components/write-review/AlreadyReviewedNotice";
 import EditRefused from "../components/write-review/EditRefused";
 import SignInRedirect from "../components/SignInRedirect";
+import DataState from "../components/DataState";
 import { labelClass } from "../components/write-review/fieldStyles";
 import { validateReview, MIN_BODY } from "../lib/validateReview";
 import { findExistingReview } from "../lib/findExistingReview";
@@ -43,9 +44,11 @@ function reviewToForm(review) {
 
 export default function WriteReview() {
   const { reviewId } = useParams();
-  const { currentUser } = useAppData();
+  const { currentUser, status, error, reload } = useAppData();
 
   if (!currentUser) return <SignInRedirect />;
+  if (reviewId && status === "loading") return <DataState state="loading" />;
+  if (reviewId && status === "error") return <DataState state="error" errorMessage={error} onRetry={reload} />;
   return <ReviewForm key={reviewId ?? "new"} reviewId={reviewId} />;
 }
 
@@ -62,18 +65,22 @@ function ReviewForm({ reviewId }) {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [refusal, setRefusal] = useState(null);
   const navigate = useNavigate();
 
   const existingReview = findExistingReview(reviews, form, currentUser.id, editingReview?.id);
   const existingReviewPath = existingReview && `/reviews/${existingReview.id}/edit`;
 
-  const hasUnsavedChanges = !saved && JSON.stringify(form) !== JSON.stringify(initialForm);
+  const hasUnsavedChanges = !saved && !refusal && JSON.stringify(form) !== JSON.stringify(initialForm);
   useUnsavedChangesWarning(hasUnsavedChanges, existingReviewPath);
 
   useEffect(() => {
     if (saved) navigate("/me/reviews");
   }, [saved, navigate]);
 
+  if (refusal) {
+    return <EditRefused title={refusal.title} text={refusal.text} />;
+  }
   if (reviewId && !editingReview) {
     return <EditRefused title="This review does not exist" text="It may have been deleted, or the link is wrong." />;
   }
@@ -108,22 +115,25 @@ function ReviewForm({ reviewId }) {
 
     const fields = { ...form, hoursPerWeek: Number(form.hoursPerWeek), body: form.body.trim() };
 
-    if (isEditing) {
-      const today = new Date().toISOString().slice(0, 10);
-      const updatedReview = { ...editingReview, ...fields, updatedAt: today };
-      setReviews(reviews.map((review) => (review.id === editingReview.id ? updatedReview : review)));
-      setSaved(true);
-      return;
-    }
-
     setSaving(true);
     setSaveError("");
     try {
-      const newReview = await apiFetch("/api/reviews", { method: "POST", body: fields });
-      setReviews((current) => [...current, newReview]);
+      if (isEditing) {
+        const updatedReview = await apiFetch(`/api/reviews/${editingReview.id}`, { method: "PUT", body: fields });
+        setReviews((current) => current.map((review) => (review.id === updatedReview.id ? updatedReview : review)));
+      } else {
+        const newReview = await apiFetch("/api/reviews", { method: "POST", body: fields });
+        setReviews((current) => [...current, newReview]);
+      }
       setSaved(true);
     } catch (error) {
-      setSaveError(error.message);
+      if (error.status === 403) {
+        setRefusal({ title: "You can only edit your own reviews", text: error.message });
+      } else if (error.status === 404) {
+        setRefusal({ title: "This review does not exist", text: "It may have been deleted, or the link is wrong." });
+      } else {
+        setSaveError(error.message);
+      }
     } finally {
       setSaving(false);
     }
@@ -267,7 +277,7 @@ function ReviewForm({ reviewId }) {
 
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
           <button type="submit" disabled={saving} className="rounded bg-brand-700 px-4 py-2.5 text-sm font-semibold text-paper hover:bg-brand-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:cursor-wait disabled:opacity-60">
-            {saving ? "Posting…" : isEditing ? "Save changes" : "Post review"}
+            {isEditing ? (saving ? "Saving…" : "Save changes") : (saving ? "Posting…" : "Post review")}
           </button>
           <Link to="/me/reviews" className="rounded px-4 py-2.5 text-sm font-semibold text-muted hover:bg-brand-50 hover:text-ink">
             Cancel
